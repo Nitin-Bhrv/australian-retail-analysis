@@ -8,7 +8,7 @@ Roughly 2 to 3 hours in Power BI Desktop (free, Windows). Run `python src/clean_
 2. In **Power Query (Transform data)** check the column types:
    - `dim_date[month_start]` is **Date**; `date_key`, `year`, `month_number`, `financial_year` are **Whole number**.
    - `fact_retail_turnover[turnover_m]` is **Decimal number**; the three `_key` columns are **Whole number**.
-   - `is_*` flag columns are **Whole number** (0/1).
+   - `is_*` flag columns are **True/False**.
 3. **Close & Apply**.
 
 ## 2. Model (star schema)
@@ -65,8 +65,14 @@ Create an empty `_Measures` table (**Home > Enter data**, name it `_Measures`, L
 
 ### Page 5 - Data quality (optional; recruiters like it)
 - **Card:** `Derived (Not Published) Share %`.
-- **Table:** `state_code`, `industry_subgroup`, `Turnover ($m)` filtered to `is_published = 0`.
+- **Table:** `state_code`, `industry_subgroup`, `Turnover ($m)` filtered to `is_published = False`.
 - Text box explaining the suppression handling (see README).
+
+### Filters for the derived rows
+`dim_state` includes an "Unallocated" row that makes national category totals match the ABS. Do not filter it out of the whole report. Instead, in the Filters pane:
+- **Overview:** on the state slicer and the state bar chart only, filter `state_code` to exclude "Unallocated".
+- **Industry mix, Seasonality, COVID-19:** page filter, `industry_group` excludes "Not published separately".
+- **Data quality:** page filter, `state_code` excludes "Unallocated".
 
 ## 6. Finishing touches
 - Add a **tooltip page** (Page information > Allow use as tooltip) showing `Turnover ($bn)` and `YoY Growth %` for the hovered state.

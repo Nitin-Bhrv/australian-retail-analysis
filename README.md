@@ -4,7 +4,7 @@ An end-to-end analytics project on 43 years of official Australian retail data. 
 
 **Tools:** Python (pandas) · SQL (SQLite) · Power BI (Power Query, DAX, star schema) · matplotlib · Git
 
-![Rolling turnover](reports/figures/01_annual_turnover.png)
+![Annual turnover](reports/figures/01_annual_turnover.png)
 
 ## Business questions
 1. How has retail turnover grown over time, and how did COVID-19 change it?
@@ -42,9 +42,9 @@ powerbi/  Power BI dashboard (star schema, DAX measures, theme)
 ### Data model
 | Table | Grain | Rows |
 |---|---|---|
-| `fact_retail_turnover` | month × state × industry subgroup | 58,059 |
+| `fact_retail_turnover` | month × state × industry subgroup | 60,297 |
 | `dim_date` | month (incl. Australian financial year, December and COVID flags) | 519 |
-| `dim_state` | state / territory | 8 |
+| `dim_state` | state / territory, plus "Not allocated to a state" | 9 |
 | `dim_industry` | subgroup → group (+ food and published flags) | 16 |
 
 Only the lowest level (state × subgroup) is stored. Group, state and national totals are calculated in SQL and DAX, so they cannot double-count.
@@ -54,6 +54,7 @@ All checks are in `clean_abs_retail.py`, and the results are written to [reports
 
 - **Reconciliation:** where every subgroup is published, subgroups sum to their group within $0.2m across 20,713 checks. From Apr 1988, states sum to the Australian total within $0.3m.
 - **Confidentiality suppression:** 7.2% of cells are blank because the ABS suppresses small-state figures, mostly in NT and TAS (for example, department stores in both). Dropping them would understate state totals. Instead, a derived **"Not published separately"** row is added: the state total minus the published subgroups. This is 1,417 rows, worth $132.6bn (1.6% of turnover). With it, every state total matches the ABS.
+- **National category totals:** adding up states understates a category when a state is suppressed (for example, liquor in QLD, SA and NT). The ABS still publishes the national figure, so the difference is stored under **"Not allocated to a state"** (2,238 rows that net to zero). From Apr 1988, every national category matches the ABS within $0.3m.
 - **NT before Apr 1988:** the ABS does not publish NT totals for this period, so no residual can be calculated. National figures before FY1989 therefore slightly understate the true total (by under 1%), and the year-on-year analyses start at FY1989.
 - **Nominal values:** turnover is in current prices, so growth includes inflation.
 

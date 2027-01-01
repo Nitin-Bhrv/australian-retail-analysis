@@ -52,6 +52,10 @@ INDUSTRY_HIERARCHY = {
 SUBGROUP_TO_GROUP = {s: g for g, subs in INDUSTRY_HIERARCHY.items() for s in subs}
 GROUPS = set(INDUSTRY_HIERARCHY)
 NOT_PUBLISHED = "Not published separately"
+# Turnover the ABS publishes nationally for a subgroup but suppresses for one or more states.
+UNALLOCATED = "Not allocated to a state"
+UNALLOCATED_CODE = "Unallocated"
+NATIONAL_FROM = "1988-04-01"   # first month with a published total for every state
 
 STATES = {
     "New South Wales": "NSW", "Victoria": "VIC", "Queensland": "QLD",
@@ -149,7 +153,8 @@ def build_star(long: pd.DataFrame):
     # Department stores appears once as group and subgroup: same series, keep once.
     fact = fact.drop_duplicates(["month", "state", "industry"])
 
-    dim_state = (pd.DataFrame({"state_name": list(STATES), "state_code": list(STATES.values())})
+    dim_state = (pd.DataFrame({"state_name": list(STATES) + [UNALLOCATED],
+                               "state_code": list(STATES.values()) + [UNALLOCATED_CODE]})
                  .reset_index(names="state_key"))
     dim_state["state_key"] += 1
     ind = [(s, g) for g, subs in INDUSTRY_HIERARCHY.items() for s in subs] + [(NOT_PUBLISHED, NOT_PUBLISHED)]
@@ -187,12 +192,48 @@ def build_star(long: pd.DataFrame):
     fact = pd.concat([fact.dropna(subset=["turnover_m"]), resid.dropna(subset=["turnover_m"])],
                      ignore_index=True)
 
+    # Adding up states understates a national subgroup whenever a state is suppressed
+    # (e.g. liquor in QLD, SA and NT). The ABS still publishes the national subgroup, so
+    # store the difference under "Not allocated to a state". An equal and opposite
+    # "Not published separately" row keeps the national total unchanged.
+    nat = (long[(long["state"] == "Total (State)") & long["industry"].isin(SUBGROUP_TO_GROUP)]
+           .drop_duplicates(["month", "industry"]).set_index(["month", "industry"])["turnover_m"])
+    state_sum = (fact[fact["industry"] != NOT_PUBLISHED]
+                 .groupby(["month", "industry"])["turnover_m"].sum())
+    cells = (fact[fact["industry"] != NOT_PUBLISHED].groupby(["month", "industry"]).size())
+    suppressed = cells.reindex(nat.index, fill_value=0) < len(STATES)
+    gap = (nat - state_sum.reindex(nat.index, fill_value=0))[suppressed].round(1)
+    gap = gap[gap.index.get_level_values("month") >= NATIONAL_FROM].dropna().reset_index(name="turnover_m")
+    offset = (-gap.groupby("month")["turnover_m"].sum()).round(1).reset_index()
+    offset["industry"] = NOT_PUBLISHED
+    alloc = pd.concat([gap, offset], ignore_index=True)
+    alloc["state"] = UNALLOCATED
+    alloc["series_id"] = "derived_national"
+    fact = pd.concat([fact, alloc], ignore_index=True)
+
     fact = (fact.merge(dim_state, left_on="state", right_on="state_name")
                 .merge(dim_industry, left_on="industry", right_on="industry_subgroup"))
     fact["date_key"] = fact["month"].dt.strftime("%Y%m").astype(int)
     fact = fact[["date_key", "state_key", "industry_key", "series_id", "turnover_m"]]
     fact = fact.sort_values(["date_key", "state_key", "industry_key"]).reset_index(drop=True)
     return fact, dim_date, dim_state, dim_industry
+
+
+def check_national(long, fact, dim_state, dim_industry) -> list[str]:
+    """National subgroup totals in the star schema must match the ABS national series."""
+    nat = (long[(long["state"] == "Total (State)") & long["industry"].isin(SUBGROUP_TO_GROUP)
+                & (long["month"] >= NATIONAL_FROM)].drop_duplicates(["month", "industry"]).copy())
+    nat["date_key"] = nat["month"].dt.strftime("%Y%m").astype(int)
+    nat = nat.set_index(["date_key", "industry"])["turnover_m"].dropna()
+    ours = (fact.merge(dim_industry, on="industry_key")
+                .groupby(["date_key", "industry_subgroup"])["turnover_m"].sum())
+    diff = (ours.reindex(nat.index) - nat).abs()
+    assert diff.notna().all() and diff.max() < 1, diff.max()
+    key = dim_state.loc[dim_state["state_name"] == UNALLOCATED, "state_key"].iloc[0]
+    net = fact[fact["state_key"] == key].groupby("date_key")["turnover_m"].sum().abs().max()
+    assert net < 0.05, net
+    return [f"- National subgroups vs ABS national series (from Apr 1988): {len(diff):,} checks, "
+            f"max absolute difference ${diff.max():.1f}m", ""]
 
 
 def main():
@@ -206,13 +247,17 @@ def main():
     dim_state.to_csv(OUT / "dim_state.csv", index=False)
     dim_industry.to_csv(OUT / "dim_industry.csv", index=False)
 
+    report += check_national(long, fact, dim_state, dim_industry)
+    n_alloc = (fact["series_id"] == "derived_national").sum()
     report += ["## Output", "",
                f"- fact_retail_turnover.csv: {len(fact):,} rows, including "
                f"{(fact['series_id'] == 'derived').sum():,} derived 'Not published separately' rows "
                f"totalling ${fact.loc[fact['series_id'] == 'derived', 'turnover_m'].sum()/1000:,.1f}bn "
                f"({fact.loc[fact['series_id'] == 'derived', 'turnover_m'].sum() / fact['turnover_m'].sum():.2%} of all turnover)",
+               f"- plus {n_alloc:,} 'Not allocated to a state' rows, which net to zero and make national "
+               "subgroup totals match the ABS",
                f"- dim_date.csv: {len(dim_date)} months",
-               f"- dim_state.csv: {len(dim_state)} states and territories",
+               f"- dim_state.csv: {len(STATES)} states and territories, plus 'Not allocated to a state'",
                f"- dim_industry.csv: {len(dim_industry)} rows (15 ABS subgroups in 6 groups, plus 'Not published separately')", ""]
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text("\n".join(report), encoding="utf-8")

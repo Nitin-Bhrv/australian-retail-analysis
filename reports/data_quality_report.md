@@ -39,9 +39,12 @@ ABS rounds each series to $0.1m, so small differences are expected.
 - States vs Australia total: 519 checks, max absolute difference $60.4m (0.96% of the total)
 - From Apr 1988 (when NT data begins) the largest gap is $0.3m; before then the gap is Northern Territory turnover, which ABS did not publish separately.
 
+- National subgroups vs ABS national series (from Apr 1988): 6,705 checks, max absolute difference $0.3m
+
 ## Output
 
-- fact_retail_turnover.csv: 58,059 rows, including 1,417 derived 'Not published separately' rows totalling $132.6bn (1.57% of all turnover)
+- fact_retail_turnover.csv: 60,297 rows, including 1,417 derived 'Not published separately' rows totalling $132.6bn (1.57% of all turnover)
+- plus 2,238 'Not allocated to a state' rows, which net to zero and make national subgroup totals match the ABS
 - dim_date.csv: 519 months
-- dim_state.csv: 8 states and territories
+- dim_state.csv: 8 states and territories, plus 'Not allocated to a state'
 - dim_industry.csv: 16 rows (15 ABS subgroups in 6 groups, plus 'Not published separately')

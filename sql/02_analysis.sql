@@ -24,7 +24,7 @@ SELECT s.state_code,
 FROM fact_retail_turnover f
 JOIN dim_date  d ON d.date_key  = f.date_key
 JOIN dim_state s ON s.state_key = f.state_key
-WHERE d.financial_year = 2025
+WHERE d.financial_year = 2025 AND s.state_code <> 'Unallocated'
 GROUP BY s.state_code
 ORDER BY turnover_bn DESC;
 
@@ -91,7 +91,7 @@ WITH fy AS (
     FROM fact_retail_turnover f
     JOIN dim_date  d ON d.date_key  = f.date_key
     JOIN dim_state s ON s.state_key = f.state_key
-    WHERE d.financial_year IN (2020, 2025)
+    WHERE d.financial_year IN (2020, 2025) AND s.state_code <> 'Unallocated'
     GROUP BY s.state_code, d.financial_year
 )
 SELECT a.state_code,
